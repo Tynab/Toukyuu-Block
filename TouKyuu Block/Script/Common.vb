@@ -1,10 +1,8 @@
 ﻿Imports System.Console
 Imports System.ConsoleColor
-Imports System.Diagnostics.Process
+Imports System.Globalization
 Imports System.IO
 Imports System.IO.Directory
-Imports System.Math
-Imports System.Net
 Imports System.Runtime.CompilerServices
 Imports System.Threading.Thread
 Imports System.Windows.Forms
@@ -15,34 +13,6 @@ Imports System.Windows.Forms.MessageBoxIcon
 
 Friend Module Common
 #Region "Helper"
-    ''' <summary>
-    ''' Check internet connection.
-    ''' </summary>
-    ''' <returns>Connection state.</returns>
-    Private Function IsNetAvail()
-        Dim objResp As WebResponse
-        Try
-            objResp = WebRequest.Create(New Uri(My.Resources.link_base)).GetResponse
-            objResp.Close()
-            objResp = Nothing
-            Return True
-        Catch ex As Exception
-            Return False
-        End Try
-    End Function
-
-    ''' <summary>
-    ''' Check update.
-    ''' </summary>
-    Private Sub ChkUpd()
-        HdrSty("アップデートの確認...")
-        If IsNetAvail() AndAlso Not (New WebClient).DownloadString(My.Resources.link_ver).Contains(My.Resources.app_ver) Then
-            MsgBox($"「{My.Resources.app_true_name}」新しいバージョンが利用可能！", 262144, Title:="更新")
-            Dim frmUpd = New FrmUpdate
-            frmUpd.ShowDialog()
-        End If
-    End Sub
-
     ''' <summary>
     ''' Update valid license.
     ''' </summary>
@@ -78,101 +48,108 @@ Friend Module Common
 
 #Region "Master"
     ''' <summary>
-    ''' End process.
+    ''' First run: check for an update, then calculate until the user stops.
     ''' </summary>
-    ''' <param name="name">Process name.</param>
-    Friend Sub KillPrcs(name As String)
-        If GetProcessesByName(name).Count > 0 Then
-            For Each item In GetProcessesByName(name)
-                item.Kill()
-            Next
-        End If
+    Friend Sub FstRunApp()
+        HdrSty("アップデートの確認...")
+        CheckForUpdate()
+        Do
+            RunApp()
+        Loop While AskContinue()
     End Sub
 
     ''' <summary>
-    ''' Run application.
+    ''' One calculation.
     ''' </summary>
     Private Sub RunApp()
         Intro()
+        Dim n = InpCount(vbTab & "面積の数量: ")
+        Dim areas(n - 1) As Area
+        For k = 0 To n - 1
+            areas(k) = New Area
+        Next
         Dim sHx = ""
-        Dim n = InpD(vbTab & "面積の数量: ")
-        Dim area(n) As Area
         If n > 1 Then
-            For i = 0 To n - 1
-                area(i) = New Area
-                ' Input ws
-                sHx = Logger(area, i)
-                area(i).W = InpG("w = ")
-                If Not area(i).W > 0 Then
-                    If i > 0 Then
-                        area(i - 1).H = 0
+            ' Input w and h of each area. Empty or 0 goes back one step.
+            Dim i = 0
+            Dim askH = False
+            Do While i < n
+                Logger(areas, i)
+                If Not askH Then
+                    Dim w As Decimal
+                    If InpLen("w = ", w) Then
+                        areas(i).W = w
+                        askH = True
+                    ElseIf i > 0 Then
+                        ' back to h of the previous area
+                        areas(i) = New Area
                         i -= 1
+                        areas(i).H = 0D
+                        askH = True
+                    End If
+                Else
+                    Dim h As Decimal
+                    If InpLen(vbTab & "h = ", h) Then
+                        areas(i).H = h
+                        askH = False
+                        i += 1
                     Else
-                        i -= 1
-                        Continue For
+                        ' back to w of this area
+                        areas(i) = New Area
+                        askH = False
                     End If
                 End If
-                ' Input hs
-                sHx = Logger(area, i)
-                area(i).H = InpG(vbTab & "h = ")
-                If Not area(i).H > 0 Then
-                    area(i).H = 0
-                    i -= 1
-                    Continue For
-                End If
-                sHx += vbTab & $"h = {area(i).H}" & vbCrLf & vbCrLf
-            Next
+            Loop
+            sHx = History(areas, n - 1) & vbCrLf
         End If
-Parent:
+        ' Input W and H of the whole. Empty or 0 starts again from W.
         Dim sigArea = New Area
-        Dim sHxSub = sHx & "Σ) "
-        ' Input W
-        Intro()
-        HxSty(sHxSub)
-        sigArea.W = InpG("W = ")
-        If Not sigArea.W > 0 Then
-            GoTo Parent
-        End If
-        sHxSub += $"W = {sigArea.W}"
-        ' Input H
-        Intro()
-        HxSty(sHxSub)
-        sigArea.H = InpG(vbTab & "H = ")
-        If Not sigArea.H > 0 Then
-            GoTo Parent
-        End If
-        'sHxSub += vbTab & $"H = {sigArea.H}" & vbCrLf
+        Do
+            Intro()
+            HxSty(sHx & "Σ) ")
+            Dim w As Decimal
+            If Not InpLen("W = ", w) Then
+                Continue Do
+            End If
+            Intro()
+            HxSty(sHx & $"Σ) W = {FmtNum(w)}")
+            Dim h As Decimal
+            If InpLen(vbTab & "H = ", h) Then
+                sigArea.W = w
+                sigArea.H = h
+                Exit Do
+            End If
+        Loop
         ' Process
-        If Not n > 1 Then
-            area(n - 1) = New Area With {
+        If n = 1 Then
+            areas(0) = New Area With {
                 .W = sigArea.W,
                 .H = sigArea.H
             }
         End If
         Dim sigP = sigArea.PArea()
         Dim sigS = 0D
-        For i = 0 To n - 1
-            sigS += area(i).SArea()
+        For Each item In areas
+            sigS += item.SArea()
         Next
-        Dim box = Ceiling((sigP + sigS) / 30) + 1
+        Dim box = BoxCount(sigP, sigS)
         ' Output
-        Dim fmt = FmtNo(sigArea.W, sigArea.H)
+        Dim values = {
+            FmtNum(sigArea.W),
+            FmtNum(sigArea.H),
+            FmtNum(sigP),
+            FmtNum(sigS),
+            box.ToString(CultureInfo.InvariantCulture),
+            (box * BLOCKS_PER_BOX).ToString(CultureInfo.InvariantCulture)
+        }
+        Dim width = values.Max(Function(v) v.Length)
         Intro()
-        HxSty(vbTab & "Ｗ (mm)" & vbTab & vbTab & ": " + String.Format(fmt, sigArea.W) & vbCrLf)
-        HxSty(vbTab & "Ｈ (mm)" & vbTab & vbTab & ": " + String.Format(fmt, sigArea.H) & vbCrLf)
-        RsltSty(vbTab & "Ｐ (m)" & vbTab & vbTab & ": " + String.Format(fmt, sigP) & vbCrLf)
-        RsltSty(vbTab & "Ｓ (m²)" & vbTab & vbTab & ": " + String.Format(fmt, sigS) & vbCrLf)
-        RsltSty(vbTab & "ブロック (箱)" & vbTab & ": " + String.Format(fmt, box) & vbCrLf)
-        RsltSty(vbTab & "ブロック (個)" & vbTab & ": " + String.Format(fmt, box * 30) & vbCrLf)
-        Credit()
-    End Sub
-
-    ''' <summary>
-    ''' First run.
-    ''' </summary>
-    Friend Sub FstRunApp()
-        ChkUpd()
-        RunApp()
+        HxSty(vbTab & "Ｗ (mm)" & vbTab & vbTab & ": " & values(0).PadLeft(width) & vbCrLf)
+        HxSty(vbTab & "Ｈ (mm)" & vbTab & vbTab & ": " & values(1).PadLeft(width) & vbCrLf)
+        RsltSty(vbTab & "Ｐ (m)" & vbTab & vbTab & ": " & values(2).PadLeft(width) & vbCrLf)
+        RsltSty(vbTab & "Ｓ (m²)" & vbTab & vbTab & ": " & values(3).PadLeft(width) & vbCrLf)
+        RsltSty(vbTab & "ブロック (箱)" & vbTab & ": " & values(4).PadLeft(width) & vbCrLf)
+        RsltSty(vbTab & "ブロック (個)" & vbTab & ": " & values(5).PadLeft(width) & vbCrLf)
     End Sub
 #End Region
 
@@ -198,51 +175,39 @@ Parent:
     End Sub
 
     ''' <summary>
-    ''' Convert to G.
+    ''' History of the areas entered so far, up to and including the current one.
+    ''' The current one shows only its number (and w once entered), ready for the next prompt.
     ''' </summary>
-    ''' <param name="num">Number.</param>
-    ''' <returns>Number converted.</returns>
-    Private Function ConvertToG(num As Double)
-        Return If(num < 30, num * 910, num)
-    End Function
-
-    ''' <summary>
-    ''' Format number.
-    ''' </summary>
-    ''' <param name="w">Width.</param>
-    ''' <param name="h">Heigh.</param>
-    ''' <returns>Format.</returns>
-    Private Function FmtNo(w As Double, h As Double)
-        Dim wSize = w.ToString().Length
-        Dim hSize = h.ToString().Length
-        Dim maxSize = Max(wSize, hSize)
-        Return "{0," + maxSize.ToString() + ":####.#}"
-    End Function
-
-    ''' <summary>
-    ''' Write log.
-    ''' </summary>
-    ''' <param name="length">Length of array.</param>
-    ''' <returns>Log.</returns>
-    Private Function Logger(arrArea As Area(), length As Integer)
-        Intro()
+    ''' <param name="areas">Areas.</param>
+    ''' <param name="current">Index of the current area.</param>
+    ''' <returns>History text.</returns>
+    Private Function History(areas As Area(), current As Integer) As String
         Dim sHx = ""
-        For j = 0 To length
-            sHx += $"{j + 1}) "
-            If arrArea(j).W > 0 Then
-                sHx += $"w = {arrArea(j).W}"
+        For j = 0 To Math.Min(current, areas.Length - 1)
+            sHx &= $"{j + 1}) "
+            If areas(j).W > 0D Then
+                sHx &= $"w = {FmtNum(areas(j).W)}"
             Else
                 Exit For
             End If
-            If arrArea(j).H > 0 Then
-                sHx += vbTab & $"h = {arrArea(j).H}" & vbCrLf
+            If areas(j).H > 0D Then
+                sHx &= vbTab & $"h = {FmtNum(areas(j).H)}" & vbCrLf
             Else
                 Exit For
             End If
         Next
-        HxSty(sHx)
         Return sHx
     End Function
+
+    ''' <summary>
+    ''' Redraw the screen with the history.
+    ''' </summary>
+    ''' <param name="areas">Areas.</param>
+    ''' <param name="current">Index of the current area.</param>
+    Private Sub Logger(areas As Area(), current As Integer)
+        Intro()
+        HxSty(History(areas, current))
+    End Sub
 #End Region
 
 #Region "Timer"
@@ -350,44 +315,85 @@ Parent:
     End Sub
 
     ''' <summary>
-    ''' Intro.
+    ''' Intro, with the input rule for lengths.
     ''' </summary>
     Private Sub Intro()
         Clear()
         IntroSty(My.Resources.gr_name & vbCrLf)
         IntroSty(My.Resources.cc_text & vbCrLf)
-        TitSty(vbCrLf & My.Resources.app_true_name & vbCrLf & vbCrLf)
+        TitSty(vbCrLf & My.Resources.app_true_name & vbCrLf)
+        CreditSty("※ 30 未満の数値はモジュール (×910 mm)、30 以上は mm。mm で指定する場合は「25mm」のように入力。" & vbCrLf)
+        CreditSty("※ 空欄または 0 で一つ前に戻ります。" & vbCrLf & vbCrLf)
     End Sub
 
     ''' <summary>
-    ''' Credit.
+    ''' Ask whether to calculate again.
     ''' </summary>
-    Private Sub Credit()
+    ''' <returns>True to continue.</returns>
+    Private Function AskContinue() As Boolean
         CreditSty(vbCrLf & "続行するには、任意のキーを押してください...")
-        ReadKey()
-        If Show("続けたいですか？", "質問", YesNo, Question, Button2) = DialogResult.Yes Then
-            RunApp()
-        End If
-    End Sub
-
-    ''' <summary>
-    ''' Input double.
-    ''' </summary>
-    ''' <param name="caption">Caption.</param>
-    ''' <returns>Input value.</returns>
-    Private Function InpD(caption As String)
-        PrefInp(caption)
-        Return Val(ReadLine)
+        WaitKey()
+        Return Show("続けたいですか？", "質問", YesNo, Question, Button2) = DialogResult.Yes
     End Function
 
     ''' <summary>
-    ''' Input G.
+    ''' Wait for a key, also when the input is redirected.
+    ''' </summary>
+    Friend Sub WaitKey()
+        Try
+            ReadKey(True)
+        Catch ex As InvalidOperationException
+            ' input redirected: nothing to wait for
+        End Try
+    End Sub
+
+    ''' <summary>
+    ''' Read a line; end the app when the input is closed.
+    ''' </summary>
+    ''' <returns>Line typed.</returns>
+    Private Function ReadInput() As String
+        Dim line = ReadLine()
+        If line Is Nothing Then
+            Environment.Exit(0)
+        End If
+        Return line
+    End Function
+
+    ''' <summary>
+    ''' Input the number of areas: asks again until it is a whole number from 1 to 999.
     ''' </summary>
     ''' <param name="caption">Caption.</param>
-    ''' <returns>Input value.</returns>
-    Private Function InpG(caption As String)
-        PrefInp(caption)
-        Return ConvertToG(Val(ReadLine))
+    ''' <returns>Number of areas.</returns>
+    Private Function InpCount(caption As String) As Integer
+        Do
+            PrefInp(caption)
+            Dim n As Integer
+            If ParseCount(ReadInput(), n) Then
+                Return n
+            End If
+            ErrSty($"1～{MAX_AREA_COUNT} の整数を入力してください。" & vbCrLf)
+        Loop
+    End Function
+
+    ''' <summary>
+    ''' Input a length in mm (values below 30 are modules of 910 mm).
+    ''' Asks again on text that is not a number.
+    ''' </summary>
+    ''' <param name="caption">Caption.</param>
+    ''' <param name="mm">Length in mm.</param>
+    ''' <returns>False when the user leaves it empty or types 0 (go back).</returns>
+    Private Function InpLen(caption As String, ByRef mm As Decimal) As Boolean
+        Do
+            PrefInp(caption)
+            Select Case ParseLength(ReadInput(), mm)
+                Case LengthInput.Valid
+                    Return True
+                Case LengthInput.Back
+                    Return False
+                Case Else
+                    ErrSty(vbCrLf & "数値を入力してください（例: 1500、1,500、2.5、25mm）。" & vbCrLf)
+            End Select
+        Loop
     End Function
 #End Region
 End Module

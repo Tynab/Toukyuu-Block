@@ -9,23 +9,22 @@ Public Module Main
     ''' <summary>
     ''' Main.
     ''' </summary>
+    <STAThread>
     Public Sub Main()
         OutputEncoding = UTF8
         If Not My.Settings.Chk_Key Then
-ChkPt:
-            If InputBox("シリアルを入力", "ライセンスキー") = My.Resources.key_ser Then
-                UpdVldLic()
-                FstRunApp()
-            Else
-                If Show("ライセンスが間違っています！", "エラー", RetryCancel, MessageBoxIcon.Error) = Retry Then
-                    GoTo ChkPt
-                Else
-                    ErrSty("終了するには、任意のキーを押してください...")
-                    ReadKey()
+            Do
+                If IsValidLicenceKey(InputBox("シリアルを入力", "ライセンスキー")) Then
+                    UpdVldLic()
+                    Exit Do
                 End If
-            End If
-        Else
-            FstRunApp()
+                If Show("ライセンスが間違っています！", "エラー", RetryCancel, MessageBoxIcon.Error) <> Retry Then
+                    ErrSty("終了するには、任意のキーを押してください...")
+                    WaitKey()
+                    Return
+                End If
+            Loop
         End If
+        FstRunApp()
     End Sub
 End Module

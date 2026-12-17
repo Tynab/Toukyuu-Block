@@ -57,7 +57,7 @@
     <OptionCompare>Binary</OptionCompare>
   </PropertyGroup>
   <PropertyGroup>
-    <OptionStrict>Off</OptionStrict>
+    <OptionStrict>On</OptionStrict>
   </PropertyGroup>
   <PropertyGroup>
     <OptionInfer>On</OptionInfer>
@@ -76,6 +76,7 @@
     <Reference Include="System.Xml.Linq" />
     <Reference Include="System.Data.DataSetExtensions" />
     <Reference Include="System.Net.Http" />
+    <Reference Include="System.Web.Extensions" />
   </ItemGroup>
   <ItemGroup>
     <Import Include="Microsoft.VisualBasic" />
@@ -95,7 +96,12 @@
     <Compile Include="Control\FrmUpdate.vb">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Script\Core\BlockCalc.vb" />
+    <Compile Include="Script\Core\InputParser.vb" />
+    <Compile Include="Script\Core\Licence.vb" />
+    <Compile Include="Script\Core\UpdateRules.vb" />
     <Compile Include="Script\Model\Area.vb" />
+    <Compile Include="Script\Updater.vb" />
     <Compile Include="Script\Main.vb" />
     <Compile Include="My Project\AssemblyInfo.vb" />
     <Compile Include="My Project\Application.Designer.vb">
